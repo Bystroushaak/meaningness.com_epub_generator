@@ -105,3 +105,13 @@ venv.bak/
 
 meaningness.com/*
 tmp_images/*
+mirror/
+# uv
+.venv/
+
+# generated books and downloaded snapshots
+*.epub
+*.tar.bz2
+
+# IDE
+.idea/
