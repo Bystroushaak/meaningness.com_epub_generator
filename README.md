@@ -1,29 +1,60 @@
 # Meaningness.com ebook generator
 
-This is a script that takes a bunch of .html files from [meaningness.com](https://meaningness.com/) online ebook and converts them to epub.
+Takes a local mirror of the [meaningness.com](https://meaningness.com/) online
+book and converts it into a single epub, keeping the nested table of contents
+and inlining every image.
 
-## What to do when it breaks
+## Requirements
 
-Obviously, the project is a parser strapped together with epub generator with ducktape, twigs and mud, so it breaks all the time. If that happens to you, just report the issue on github.
+[uv](https://docs.astral.sh/uv/) and `wget`. Everything else is handled by uv.
+
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+
+Optionally `calibre` (for the `ebook-convert` post-processing step).
 
 ## How to use
 
-Install requirements:
-
-    pip3 install --user -r requirements.txt
-    
-Note: On some of the newer environments (like Ubuntu 20.10, or Linux Mint 20.1 Ulyssa), `pip` is configured to install `python3` packages, so use `pip` instead of `pip3` (see [#1](https://github.com/Bystroushaak/meaningness.com_epub_generator/issues/1) for details).
-
-Run Makefile:
-
     make epub
 
-Optionally, you can also run the calibre conversion script to fix all kind of wrongness with the epub:
+That mirrors the site into `./mirror/meaningness.com/` (only if the directory
+doesn't exist yet) and writes `meaningness.epub`.
 
-    ebook-convert meaningness.epub meaningness_clean.epub
+To run the generator on an existing mirror directly:
 
-## Download
+    uv run make.py mirror/meaningness.com -o meaningness.epub
 
-Unoficial (possibly broken) serialised version can be found here:
+Optionally post-process it with calibre:
 
-* http://kitakitsune.org/sync/ebooks/meaningness_clean.epub (compiled 2021.02.06)
+    make polish
+
+`make help` lists the rest of the targets, and `make tools` says which of
+`uv`, `wget` and `calibre` you are missing.
+
+## What it does
+
+* `index.html` is parsed for `<nav class="book-tree">`, which gives both the
+  chapter list and the nesting used for the epub TOC.
+* Every linked page is stripped of site chrome (header, footer, navigation,
+  search, comment widgets, scripts).
+* Images are embedded into the epub; remote ones are downloaded and cached in
+  `./tmp_images/`.
+* Chapters are declared as `application/xhtml+xml` so that strict readers
+  accept them.
+
+## What to do when it breaks
+
+This is a parser strapped to an epub generator with duct tape, twigs and mud,
+so it breaks whenever the site changes. Two things go wrong most often:
+
+* **`No <nav class='book-tree'> found ...`** — the site's markup changed and
+  the TOC parser in `parse_book_contents()` / `parse_toc()` needs updating.
+* **Missing chapters or empty pages** — the selectors in `remove_fluff()` are
+  stripping too much (or too little).
+
+Report the issue on github if you hit either.
+
+## Development
+
+    uv sync
+    uv run ruff check make.py
+    uv run black make.py
