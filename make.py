@@ -17,6 +17,7 @@ import uuid
 from datetime import UTC
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import unquote
 
 import dhtmlparser3
 import requests
@@ -454,12 +455,67 @@ class MeaningnessEbook:
         content = self.extract_content(bodies[0], full_path)
         self._sanitize_attributes(content)
         self._inline_images(content, article_path)
+        anchors = self._namespace_anchors(content, article_path)
 
         return {
             "title": title,
             "tag": content,
             "length": len(content.content_without_tags().strip()),
+            "anchors": anchors,
         }
+
+    @staticmethod
+    def _namespace_anchors(content: Tag, article_path: str) -> dict[str, str]:
+        """
+        Prefix all IDs and named anchors on a page so pages can share a document.
+
+        Pages are later concatenated into one XHTML file, so an ID such as
+        `fn_1` would otherwise recur in every merged page and fragment links
+        would resolve to the first page's element. Existing links are rewritten
+        from the returned original-to-prefixed map.
+
+        Args:
+            content: Parsed page content, modified in place.
+            article_path: Relative path of the page inside the mirror.
+
+        Returns:
+            Map from each original ID/name to its prefixed value in the book.
+        """
+        prefix = _anchor_for(article_path) + "--"
+        anchors: dict[str, str] = {}
+        used: set[str] = set()
+
+        def unique_anchor(original: str) -> str:
+            candidate = prefix + original
+            suffix = 2
+            while candidate in used:
+                candidate = f"{prefix}{original}-{suffix}"
+                suffix += 1
+            used.add(candidate)
+            return candidate
+
+        for element in content.depth_first_iterator():
+            if not isinstance(element, Tag):
+                continue
+
+            assigned: dict[str, str] = {}
+            attributes = ["id", "name"] if element.name == "a" else ["id"]
+            for attribute in attributes:
+                original = element.parameters.get(attribute)
+                if not original:
+                    continue
+                if original in assigned:
+                    prefixed = assigned[original]
+                elif original not in anchors:
+                    prefixed = unique_anchor(original)
+                    anchors[original] = prefixed
+                    assigned[original] = prefixed
+                else:
+                    prefixed = unique_anchor(original)
+                    assigned[original] = prefixed
+                element.parameters[attribute] = prefixed
+
+        return anchors
 
     def _convert_pages(self, entries: list[tuple[int, str, str]]) -> dict:
         """
@@ -545,17 +601,29 @@ class MeaningnessEbook:
             base = posixpath.dirname(href)
             for a_el in page["tag"].find("a"):
                 target = a_el.parameters.get("href")
-                if not target or target.startswith(("http", "mailto:", "#")):
+                if not target or target.startswith(("http", "mailto:")):
+                    continue
+
+                if target.startswith("#"):
+                    fragment = unquote(target[1:])
+                    a_el.parameters["href"] = "#" + page["anchors"].get(
+                        fragment, fragment
+                    )
                     continue
 
                 path, _, fragment = target.partition("#")
                 if not path:
                     continue
 
-                resolved = posixpath.normpath(posixpath.join(base, path))
+                resolved = posixpath.normpath(posixpath.join(base, unquote(path)))
                 if resolved in self.link_map:
                     document = self.link_map[resolved].split("#", 1)[0]
-                    anchor = fragment or _anchor_for(resolved)
+                    fragment = unquote(fragment)
+                    anchor = (
+                        pages[resolved]["anchors"].get(fragment, _anchor_for(resolved))
+                        if fragment
+                        else _anchor_for(resolved)
+                    )
                     a_el.parameters["href"] = f"{document}#{anchor}"
                     rewritten += 1
                     continue
