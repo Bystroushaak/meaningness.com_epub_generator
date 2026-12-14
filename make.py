@@ -79,6 +79,10 @@ XML_NAME = re.compile(r"[A-Za-z_:][A-Za-z0-9._:-]*")
 #: Bare `&` is legal in HTML attribute values but not in XML.
 BARE_AMPERSAND = re.compile(r"&(?![a-zA-Z#][a-zA-Z0-9]*;)")
 
+#: Glossary popups carry the target element's ID in the handler, separately
+#: from the link's fragment. Renamed IDs have to be changed here as well.
+GLOSS_POP = re.compile(r"(glosspop\(.*,\s*)(['\"])([^'\"]+)\2")
+
 #: HTML allows these without a value; XHTML wants `checked="checked"`.
 BOOLEAN_ATTRIBUTES = frozenset(
     [
@@ -255,6 +259,25 @@ def _anchor_for(href: str) -> str:
         An XML name unique to that page.
     """
     return "s-" + re.sub(r"[^A-Za-z0-9_-]", "-", href.removesuffix(".html"))
+
+
+def _rewrite_gloss_ids(onclick: str, anchors: dict[str, str]) -> str:
+    """
+    Point glossary popup handlers at their target's prefixed ID.
+
+    Args:
+        onclick: The element's handler, if it has one.
+        anchors: Map from original IDs/names to their book values.
+
+    Returns:
+        The handler with any `glosspop` ID argument remapped.
+    """
+
+    def replace(match: re.Match) -> str:
+        anchor = anchors.get(match.group(3), match.group(3))
+        return match.group(1) + match.group(2) + anchor + match.group(2)
+
+    return GLOSS_POP.sub(replace, onclick)
 
 
 def _nodes_to_toc(nodes: list) -> list:
@@ -596,6 +619,7 @@ class MeaningnessEbook:
         """
         rewritten = 0
         externalised = 0
+        glosses = 0
 
         for href, page in pages.items():
             base = posixpath.dirname(href)
@@ -631,8 +655,22 @@ class MeaningnessEbook:
                 a_el.parameters["href"] = SOURCE_URL + resolved.removesuffix(".html")
                 externalised += 1
 
+            for tag in page["tag"].depth_first_iterator():
+                if not isinstance(tag, Tag):
+                    continue
+                onclick = tag.parameters.get("onclick")
+                if not onclick:
+                    continue
+                updated = _rewrite_gloss_ids(onclick, page["anchors"])
+                if updated != onclick:
+                    tag.parameters["onclick"] = updated
+                    glosses += 1
+
         logger.info(
-            "Rewrote %d internal links, sent %d to the web", rewritten, externalised
+            "Rewrote %d internal links and %d glossary references, sent %d to the web",
+            rewritten,
+            glosses,
+            externalised,
         )
 
     def _build_documents(self, parts: list[list[str]], pages: dict) -> None:
