@@ -21,6 +21,9 @@ class GeneratorTests(unittest.TestCase):
                 "<html><head><title>First | Meaningness</title></head><body><main>"
                 '<h1>First</h1><p id="detail">First text'
                 '<a id="fn_mark_1" href="#fn_1">1</a></p>'
+                '<p><span id="gloss0">First gloss '
+                "<a href=\"#detail\" onclick=\"glosspop('term', 'gloss0'); "
+                'return false;">term</a></span></p>'
                 '<ol><li id="fn_1">First note <a href="#fn_mark_1">back</a></li></ol>'
                 '<a name="legacy">Named</a><a href="#legacy">Go named</a>'
                 '<a href="second.html#missing">Missing target fragment</a>'
@@ -31,6 +34,9 @@ class GeneratorTests(unittest.TestCase):
                 "<html><head><title>Second | Meaningness</title></head><body><main>"
                 '<h1>Second</h1><p id="detail">Second text'
                 '<a id="fn_mark_1" href="#fn_1">1</a></p>'
+                '<p><span id="gloss0">Second gloss '
+                "<a href=\"#detail\" onclick=\"glosspop('term', 'gloss0'); "
+                'return false;">term</a></span></p>'
                 '<ol><li id="fn_1">Second note <a href="#fn_mark_1">back</a></li></ol>'
                 '<a href="first.html#fn_mark_1">Cross-page note</a>'
                 "</main></body></html>",
@@ -63,6 +69,19 @@ class GeneratorTests(unittest.TestCase):
             self.assertIn("#s-second--fn_mark_1", hrefs)
             self.assertIn("#s-first--legacy", hrefs)
             self.assertIn("part-000.xhtml#s-second", hrefs)
+
+            onclicks = [
+                element.get("onclick")
+                for element in doc.iter()
+                if element.get("onclick")
+            ]
+            self.assertIn(
+                "glosspop('term', 's-first--gloss0'); return false;", onclicks
+            )
+            self.assertIn(
+                "glosspop('term', 's-second--gloss0'); return false;", onclicks
+            )
+            self.assertNotIn("glosspop('term', 'gloss0'); return false;", onclicks)
 
 
 if __name__ == "__main__":
